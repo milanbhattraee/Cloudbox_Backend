@@ -1,0 +1,79 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FileCategory {
+  IMAGE
+  VIDEO
+  PDF
+  DOCUMENT
+  OTHERS
+}
+
+model User {
+  id           String   @id @default(uuid())
+  firebaseUid  String   @unique
+  email        String   @unique
+  fullName     String?
+  photoUrl     String?
+  storageUsed  BigInt   @default(0)
+  storageLimit BigInt   @default(21474836480) // 20 GB in bytes
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  folders Folder[]
+  files   File[]
+
+  @@map("users")
+}
+
+model Folder {
+  id              String   @id @default(uuid())
+  name            String
+  parentFolderId  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  parentFolder Folder?  @relation("FolderToFolder", fields: [parentFolderId], references: [id], onDelete: Cascade)
+  subFolders   Folder[] @relation("FolderToFolder")
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  files File[]
+
+  @@unique([userId, parentFolderId, name])
+  @@index([userId])
+  @@index([parentFolderId])
+  @@map("folders")
+}
+
+model File {
+  id           String       @id @default(uuid())
+  originalName String
+  storedName   String       @unique
+  extension    String
+  mimeType     String
+  size         BigInt
+  path         String
+  category     FileCategory @default(OTHERS)
+  isDeleted    Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  folderId String?
+  folder   Folder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  uploadedBy String
+  user       User   @relation(fields: [uploadedBy], references: [id], onDelete: Cascade)
+
+  @@index([uploadedBy])
+  @@index([folderId])
+  @@index([originalName])
+  @@map("files")
+}
