@@ -1,6 +1,8 @@
 const path = require("path");
+const fs = require("fs/promises");
 const { prisma } = require("../config/db");
 const ApiError = require("../utils/apiError");
+const env = require("../config/env");
 const storage = require("./storage.service");
 
 const normalizeFolderId = (folderId) =>
@@ -20,25 +22,21 @@ async function assertWithinQuota(userId, incomingBytes) {
 }
 
 /**
- * Persists a file to storage (local disk or S3/MinIO, whichever driver is
- * configured), saves its metadata, and increments the user's storage
- * usage. If any step fails, whatever was already written to storage is
- * cleaned up.
- *
- * For the local driver, Multer's diskStorage has already written the
- * bytes by the time this runs, so `storage.persist()` is a no-op. For the
- * S3 driver, Multer buffered the file in memory and `storage.persist()`
- * performs the actual upload here - only after quota/folder checks pass,
- * so a doomed upload never touches the bucket.
+ * Uploads the staged temp file to Cloudinary, saves its metadata, and then
+ * removes the local upload from the uploads folder so the backend does not
+ * keep a duplicate copy on disk.
  */
 async function saveUploadedFile(userId, multerFile, folderId) {
   const normalizedFolderId = normalizeFolderId(folderId);
-  const storageKey = multerFile.storageKey;
+  let uploadedAsset;
 
   try {
     await assertFolderBelongsToUser(userId, normalizedFolderId);
     await assertWithinQuota(userId, multerFile.size);
-    await storage.persist(multerFile);
+    uploadedAsset = await storage.persist(multerFile);
+    await fs.unlink(multerFile.path).catch((err) => {
+      if (err.code !== "ENOENT") throw err;
+    });
 
     const [file] = await prisma.$transaction([
       prisma.file.create({
@@ -48,7 +46,8 @@ async function saveUploadedFile(userId, multerFile, folderId) {
           extension: path.extname(multerFile.originalname).replace(".", ""),
           mimeType: multerFile.mimetype,
           size: BigInt(multerFile.size),
-          path: storageKey,
+          path: uploadedAsset.path,
+          publicId: uploadedAsset.publicId,
           category: multerFile.category || "OTHERS",
           folderId: normalizedFolderId,
           uploadedBy: userId,
@@ -62,8 +61,7 @@ async function saveUploadedFile(userId, multerFile, folderId) {
 
     return file;
   } catch (err) {
-    // Roll back whatever made it into storage before the failure.
-    await storage.remove(storageKey).catch(() => {});
+    await storage.cleanupAfterUpload(multerFile, uploadedAsset).catch(() => {});
     throw err;
   }
 }
@@ -139,7 +137,13 @@ async function deleteFile(userId, fileId) {
     }),
   ]);
 
-  await storage.remove(file.path);
+  if (file.publicId) {
+    await storage.remove(file.publicId);
+  } else {
+    await fs.unlink(path.join(env.uploadRoot, file.path)).catch((err) => {
+      if (err.code !== "ENOENT") throw err;
+    });
+  }
 
   return { id: fileId };
 }

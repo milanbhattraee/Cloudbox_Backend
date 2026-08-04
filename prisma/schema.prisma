@@ -61,6 +61,7 @@ model File {
   mimeType     String
   size         BigInt
   path         String
+  publicId     String?      @unique
   category     FileCategory @default(OTHERS)
   isDeleted    Boolean      @default(false)
   createdAt    DateTime     @default(now())

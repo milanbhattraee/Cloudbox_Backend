@@ -1,20 +1,61 @@
+const fs = require("fs/promises");
+const path = require("path");
+const { v2: cloudinary } = require("cloudinary");
 const env = require("../config/env");
-const localDriver = require("./storage/local.driver");
-const s3Driver = require("./storage/s3.driver");
+const logger = require("../utils/logger");
 
-/**
- * Facade over the two storage backends. Everything else in the app talks
- * to this module and never imports a driver directly, so switching
- * STORAGE_DRIVER between "local" and "s3" requires no other code changes.
- *
- * Interface (all async):
- *   persist(multerFile)                      -> ensures the uploaded bytes are durably stored
- *   remove(key)                               -> deletes the object, ignores "already gone"
- *   exists(key)                               -> boolean
- *   size(key)                                 -> BigInt bytes
- *   getDownloadDescriptor(key, meta)           -> { type: "file", absolutePath }
- *                                                 | { type: "redirect", url }
- */
-const driver = env.storageDriver === "s3" ? s3Driver : localDriver;
+cloudinary.config({
+	cloud_name: env.cloudinary.cloudName,
+	api_key: env.cloudinary.apiKey,
+	api_secret: env.cloudinary.apiSecret,
+	secure: true,
+});
 
-module.exports = driver;
+function normalizeAssetPath(filePath) {
+	return filePath.replace(/\\/g, "/");
+}
+
+async function persist(multerFile) {
+	const result = await cloudinary.uploader.upload(normalizeAssetPath(multerFile.path), {
+		resource_type: "raw",
+		folder: env.cloudinary.folder,
+		public_id: path.parse(multerFile.storedName).name,
+		overwrite: false,
+	});
+
+	return {
+		path: result.secure_url,
+		publicId: result.public_id,
+		resourceType: result.resource_type || "raw",
+	};
+}
+
+async function removeLocalTempFile(filePath) {
+	if (!filePath) return;
+	try {
+		await fs.unlink(filePath);
+	} catch (err) {
+		if (err.code !== "ENOENT") {
+			logger.error(`Failed to delete temp upload file: ${filePath} - ${err.message}`);
+			throw err;
+		}
+	}
+}
+
+async function remove(publicId) {
+	try {
+		await cloudinary.uploader.destroy(publicId, { resource_type: "raw" });
+	} catch (err) {
+		logger.error(`Failed to delete Cloudinary asset: ${publicId} - ${err.message}`);
+		throw err;
+	}
+}
+
+async function cleanupAfterUpload(multerFile, uploadedAsset) {
+	await removeLocalTempFile(multerFile?.path);
+	if (uploadedAsset?.publicId) {
+		await remove(uploadedAsset.publicId).catch(() => {});
+	}
+}
+
+module.exports = { persist, remove, cleanupAfterUpload };

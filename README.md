@@ -9,7 +9,7 @@ in the project documentation.
 - **Runtime:** Node.js 18+, Express.js
 - **Database:** PostgreSQL via Prisma ORM
 - **Auth:** Firebase Authentication (Google Sign-In) — ID tokens verified with Firebase Admin SDK
-- **Uploads:** Multer (UUID filenames, category subfolders, no compression); storage backend is pluggable — local disk (default) or S3 / any S3-compatible service (MinIO, DigitalOcean Spaces, Cloudflare R2, ...)
+- **Uploads:** Multer (UUID filenames, category subfolders, no compression); uploads are staged locally, pushed to Cloudinary, and then removed from the uploads folder
 - **Validation:** Zod
 - **Security:** Helmet, CORS, rate limiting, Firebase token verification, per-user file isolation
 
@@ -21,7 +21,6 @@ src/
   middleware/      # auth guard, upload (multer), validation, error handling
   controllers/     # request/response glue
   services/        # business logic (auth, folder, file, storage)
-    storage/       # storage drivers: local.driver.js (disk), s3.driver.js (S3/MinIO)
   routes/          # Express routers
   validators/      # Zod schemas
   utils/           # ApiError, ApiResponse, asyncHandler, logger, constants
@@ -58,50 +57,25 @@ Edit `.env`:
 
 ### Storage backend
 
-Set `STORAGE_DRIVER` in `.env` to choose where uploaded files actually live. The rest of the
-app (quota checks, DB metadata, delete/cascade logic) is identical either way — only
-`src/services/storage.service.js` and the two drivers it wraps care about this setting.
+Uploads are first written to `UPLOAD_DIR` as a local staging copy, then uploaded to
+Cloudinary once the quota and folder checks pass. The backend stores the Cloudinary secure
+URL in `File.path` and the Cloudinary `public_id` in `File.publicId` so deletes can clean up
+the remote asset.
 
-**`STORAGE_DRIVER=local` (default)** — files are written to `UPLOAD_DIR` on disk, under
-`images/ videos/ pdf/ documents/ others/`. Nothing else to configure.
-
-**`STORAGE_DRIVER=s3`** — files are uploaded to an S3 bucket (real AWS S3, or any
-S3-compatible service). Set:
+Set these env vars in `.env`:
 
 ```
-STORAGE_DRIVER=s3
-S3_BUCKET=your-bucket-name
-S3_REGION=us-east-1
-S3_ACCESS_KEY_ID=...
-S3_SECRET_ACCESS_KEY=...
+CLOUDINARY_CLOUD_NAME=...
+CLOUDINARY_API_KEY=...
+CLOUDINARY_API_SECRET=...
+CLOUDINARY_FOLDER=cloudbox
 ```
-
-For **MinIO** (or another self-hosted/non-AWS endpoint), also set:
-
-```
-S3_ENDPOINT=http://localhost:9000     # your MinIO/Spaces/R2 endpoint
-S3_FORCE_PATH_STYLE=true              # required by MinIO
-```
-
-Quick local MinIO for development:
-
-```bash
-docker run -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-  minio/minio server /data --console-address ":9001"
-```
-
-Then create the bucket (via the console at `http://localhost:9001`, or `mc mb local/your-bucket-name`)
-and point the env vars above at it (`S3_ACCESS_KEY_ID=minioadmin`, `S3_SECRET_ACCESS_KEY=minioadmin`).
 
 Behavior notes:
-- Uploads are buffered in memory by Multer, then streamed to the bucket only *after* the
-  folder-ownership and quota checks pass — a doomed upload never touches S3.
-- `GET /api/files/download/:id` **302-redirects** to a presigned URL (valid for
-  `S3_SIGNED_URL_EXPIRY_SECONDS`, default 300s) instead of streaming the file through this
-  server, same as it would from a CDN-backed bucket in production.
-- Switching `STORAGE_DRIVER` after files already exist does **not** migrate them — existing
-  `File.path` values are only valid under the driver they were written with.
+- Local staging files are deleted immediately after Cloudinary confirms the upload.
+- `GET /api/files/download/:id` redirects to the stored Cloudinary URL for new uploads.
+- Older rows that still point at local upload paths continue to work through the local
+  uploads folder fallback.
 
 ## 3. Database
 
@@ -178,7 +152,7 @@ Errors:
 
 - **No compression/resizing:** files are stored exactly as uploaded, whichever driver is active (no `sharp`/re-encoding step).
 - **UUID filenames:** every stored file is renamed to `<uuid>.<ext>` to avoid collisions; the original name is preserved in the DB (`originalName`) for display/download.
-- **Category subfolders:** `images|videos|pdf|documents|others`, resolved from MIME type — a disk subfolder under `UPLOAD_DIR` for the local driver, or an object-key prefix for the S3 driver. `File.path` stores this relative key either way.
+- **Category subfolders:** `images|videos|pdf|documents|others`, resolved from MIME type — a disk subfolder under `UPLOAD_DIR` for the staging copy, and a Cloudinary folder prefix for the uploaded asset. `File.path` stores the Cloudinary URL.
 - **User isolation:** every query is scoped by `uploadedBy`/`userId`; one user can never read/modify another user's files or folders.
 - **Storage usage tracking:** `User.storageUsed` is incremented/decremented transactionally alongside file create/delete, and quota is enforced before writing an upload's metadata (the file already on disk is rolled back if the quota check fails).
 - **Cascading delete:** deleting a folder cascades to subfolders and file rows at the DB level (Prisma `onDelete: Cascade`); the corresponding files are then removed from disk and the user's `storageUsed` is decremented.

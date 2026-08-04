@@ -1,17 +1,7 @@
 const path = require("path");
 require("dotenv").config();
 
-const storageDriver = (process.env.STORAGE_DRIVER || "local").toLowerCase();
-if (!["local", "s3"].includes(storageDriver)) {
-  // eslint-disable-next-line no-console
-  console.error(`Invalid STORAGE_DRIVER "${storageDriver}". Use "local" or "s3".`);
-  process.exit(1);
-}
-
-const required = ["DATABASE_URL"];
-if (storageDriver === "s3") {
-  required.push("S3_BUCKET");
-}
+const required = ["DATABASE_URL", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
 
 const missing = required.filter((key) => !process.env[key]);
 if (missing.length > 0) {
@@ -26,24 +16,15 @@ module.exports = {
   apiPrefix: process.env.API_PREFIX || "/api",
   clientOrigin: process.env.CLIENT_ORIGIN || "*",
   uploadDir: process.env.UPLOAD_DIR || "uploads",
-  // Absolute path used only by the local storage driver.
+  // Absolute path used only by the local upload staging folder.
   uploadRoot: path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads"),
   maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB, 10) || 100,
   defaultStorageLimitGb: parseInt(process.env.DEFAULT_STORAGE_LIMIT_GB, 10) || 20,
-  // "local" (disk, default) or "s3" (AWS S3 or any S3-compatible service like MinIO).
-  storageDriver,
-  s3: {
-    bucket: process.env.S3_BUCKET,
-    region: process.env.S3_REGION || "us-east-1",
-    // Set for MinIO / DigitalOcean Spaces / other S3-compatible endpoints.
-    // Leave unset for real AWS S3.
-    endpoint: process.env.S3_ENDPOINT || undefined,
-    // MinIO and most non-AWS endpoints require path-style URLs.
-    forcePathStyle: (process.env.S3_FORCE_PATH_STYLE || "false").toLowerCase() === "true",
-    accessKeyId: process.env.S3_ACCESS_KEY_ID,
-    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
-    // Seconds a presigned download URL stays valid for.
-    signedUrlExpirySeconds: parseInt(process.env.S3_SIGNED_URL_EXPIRY_SECONDS, 10) || 300,
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    apiSecret: process.env.CLOUDINARY_API_SECRET,
+    folder: process.env.CLOUDINARY_FOLDER || "cloudbox",
   },
   rateLimit: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 15 * 60 * 1000,

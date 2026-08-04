@@ -1,5 +1,8 @@
 const { prisma } = require("../config/db");
 const ApiError = require("../utils/apiError");
+const fs = require("fs/promises");
+const path = require("path");
+const env = require("../config/env");
 const storage = require("./storage.service");
 
 const normalizeParentId = (parentFolderId) =>
@@ -136,7 +139,18 @@ async function deleteFolder(userId, folderId) {
   ]);
 
   // Best-effort cleanup of the actual stored files after the DB commit succeeds.
-  await Promise.all(filesToDelete.map((f) => storage.remove(f.path)));
+  await Promise.all(
+    filesToDelete.map(async (file) => {
+      if (file.publicId) {
+        await storage.remove(file.publicId);
+        return;
+      }
+
+      await fs.unlink(path.join(env.uploadRoot, file.path)).catch((err) => {
+        if (err.code !== "ENOENT") throw err;
+      });
+    })
+  );
 
   return { deletedFiles: filesToDelete.length };
 }

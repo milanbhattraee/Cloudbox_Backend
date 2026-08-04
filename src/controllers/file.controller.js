@@ -1,8 +1,9 @@
 const asyncHandler = require("../utils/asyncHandler");
 const ApiResponse = require("../utils/apiResponse");
 const ApiError = require("../utils/apiError");
+const path = require("path");
 const fileService = require("../services/file.service");
-const storage = require("../services/storage.service");
+const env = require("../config/env");
 
 /**
  * POST /api/files/upload
@@ -37,20 +38,11 @@ const getFile = asyncHandler(async (req, res) => {
 const downloadFile = asyncHandler(async (req, res) => {
   const file = await fileService.getFileById(req.user.id, req.params.id);
 
-  if (!(await storage.exists(file.path))) {
-    throw ApiError.notFound("File is missing from storage");
+  if (/^https?:\/\//i.test(file.path)) {
+    return res.redirect(file.path);
   }
 
-  const descriptor = await storage.getDownloadDescriptor(file.path, {
-    originalName: file.originalName,
-    mimeType: file.mimeType,
-  });
-
-  if (descriptor.type === "redirect") {
-    return res.redirect(descriptor.url);
-  }
-
-  return res.download(descriptor.absolutePath, file.originalName);
+  return res.download(path.join(env.uploadRoot, file.path), file.originalName);
 });
 
 const updateFile = asyncHandler(async (req, res) => {
