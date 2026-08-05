@@ -79,7 +79,7 @@ async function saveUploadedFile(userId, multerFile, folderId) {
 
     uploadedAsset = await storage.persist(multerFile);
 
-    // Clean up local temp file immediately after successful Cloudinary upload
+    // Clean up local temp file after successful Cloudinary upload
     await fs.unlink(multerFile.path).catch((err) => {
       if (err.code !== "ENOENT") {
         logger.warn(`Failed to delete temp file: ${multerFile.path}`);
