@@ -30,7 +30,8 @@ async function loginOrCreateUser(decodedToken) {
 }
 
 async function getProfile(userId) {
-  return prisma.user.findUnique({
+  // Get user with file statistics
+  const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
@@ -42,6 +43,51 @@ async function getProfile(userId) {
       createdAt: true,
     },
   });
+
+  if (!user) return null;
+
+  // Get file counts by category
+  const files = await prisma.file.findMany({
+    where: { userId },
+    select: {
+      mimeType: true,
+      size: true,
+    },
+  });
+
+  // Categorize files
+  let imageCount = 0;
+  let videoCount = 0;
+  let documentCount = 0;
+  let audioCount = 0;
+  let otherCount = 0;
+
+  files.forEach((file) => {
+    const mime = file.mimeType || '';
+    if (mime.startsWith('image/')) imageCount++;
+    else if (mime.startsWith('video/')) videoCount++;
+    else if (mime.startsWith('audio/')) audioCount++;
+    else if (
+      mime.includes('pdf') ||
+      mime.includes('document') ||
+      mime.includes('text') ||
+      mime.includes('spreadsheet') ||
+      mime.includes('presentation')
+    ) documentCount++;
+    else otherCount++;
+  });
+
+  return {
+    ...user,
+    fileStats: {
+      images: imageCount,
+      videos: videoCount,
+      documents: documentCount,
+      audio: audioCount,
+      others: otherCount,
+      total: files.length,
+    },
+  };
 }
 
 module.exports = { loginOrCreateUser, getProfile };

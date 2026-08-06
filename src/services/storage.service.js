@@ -63,6 +63,7 @@ async function persist(multerFile) {
 			overwrite: false,
 			use_filename: true,
 			unique_filename: true,
+			chunk_size: 6000000, // 6MB chunks for reliable uploads of large files
 		});
 
 		logger.info(`Successfully uploaded to Cloudinary: ${result.public_id}`);

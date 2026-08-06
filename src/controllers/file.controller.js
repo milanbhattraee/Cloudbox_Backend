@@ -17,7 +17,21 @@ const uploadFiles = asyncHandler(async (req, res) => {
     throw ApiError.badRequest("No file(s) provided. Use the 'files' form field.");
   }
 
-  const saved = await fileService.saveUploadedFiles(req.user.id, files, req.body.folderId);
+  // Extract sync metadata from request body
+  const syncMetadata = {
+    sha256Hash: req.body.sha256Hash,
+    localPath: req.body.localPath,
+    modifiedAt: req.body.modifiedAt,
+    deviceId: req.body.deviceId,
+    syncStatus: req.body.syncStatus || 'synced',
+  };
+
+  const saved = await fileService.saveUploadedFiles(
+    req.user.id,
+    files,
+    req.body.folderId,
+    syncMetadata
+  );
 
   return ApiResponse.created(res, {
     message: `${saved.length} file(s) uploaded successfully`,

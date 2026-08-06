@@ -53,7 +53,7 @@ async function assertWithinQuota(userId, incomingBytes) {
  * removes the local upload from the uploads folder so the backend does not
  * keep a duplicate copy on disk.
  */
-async function saveUploadedFile(userId, multerFile, folderId) {
+async function saveUploadedFile(userId, multerFile, folderId, syncMetadata = {}) {
   const normalizedFolderId = normalizeFolderId(folderId);
   let uploadedAsset;
 
@@ -86,20 +86,29 @@ async function saveUploadedFile(userId, multerFile, folderId) {
       }
     });
 
+    const fileData = {
+      originalName: multerFile.originalname.trim(),
+      storedName: multerFile.storedName,
+      extension: path.extname(multerFile.originalname).replace(".", ""),
+      mimeType: multerFile.mimetype,
+      size: BigInt(multerFile.size),
+      path: uploadedAsset.path,
+      publicId: uploadedAsset.publicId,
+      category: multerFile.category || "OTHERS",
+      folderId: normalizedFolderId,
+      uploadedBy: userId,
+    };
+
+    // Add sync metadata if provided
+    if (syncMetadata.sha256Hash) fileData.sha256Hash = syncMetadata.sha256Hash;
+    if (syncMetadata.localPath) fileData.localPath = syncMetadata.localPath;
+    if (syncMetadata.modifiedAt) fileData.modifiedAt = new Date(syncMetadata.modifiedAt);
+    if (syncMetadata.deviceId) fileData.deviceId = syncMetadata.deviceId;
+    if (syncMetadata.syncStatus) fileData.syncStatus = syncMetadata.syncStatus;
+
     const [file] = await prisma.$transaction([
       prisma.file.create({
-        data: {
-          originalName: multerFile.originalname.trim(),
-          storedName: multerFile.storedName,
-          extension: path.extname(multerFile.originalname).replace(".", ""),
-          mimeType: multerFile.mimetype,
-          size: BigInt(multerFile.size),
-          path: uploadedAsset.path,
-          publicId: uploadedAsset.publicId,
-          category: multerFile.category || "OTHERS",
-          folderId: normalizedFolderId,
-          uploadedBy: userId,
-        },
+        data: fileData,
       }),
       prisma.user.update({
         where: { id: userId },
@@ -122,12 +131,12 @@ async function saveUploadedFile(userId, multerFile, folderId) {
   }
 }
 
-async function saveUploadedFiles(userId, multerFiles, folderId) {
+async function saveUploadedFiles(userId, multerFiles, folderId, syncMetadata = {}) {
   const results = [];
   for (const multerFile of multerFiles) {
     // Sequential on purpose: keeps quota checks accurate across the batch.
     // eslint-disable-next-line no-await-in-loop
-    results.push(await saveUploadedFile(userId, multerFile, folderId));
+    results.push(await saveUploadedFile(userId, multerFile, folderId, syncMetadata));
   }
   return results;
 }
@@ -145,6 +154,19 @@ async function listFiles(userId, { folderId, search, category, page, limit }) {
   const [items, total] = await prisma.$transaction([
     prisma.file.findMany({
       where,
+      select: {
+        id: true,
+        originalName: true,
+        storedName: true,
+        extension: true,
+        mimeType: true,
+        size: true,
+        path: true,
+        category: true,
+        createdAt: true,
+        updatedAt: true,
+        folderId: true,
+      },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,

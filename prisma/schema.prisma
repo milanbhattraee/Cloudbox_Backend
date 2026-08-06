@@ -26,10 +26,44 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  folders Folder[]
-  files   File[]
+  folders      Folder[]
+  files        File[]
+  syncSettings SyncSettings?
 
   @@map("users")
+}
+
+model SyncSettings {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Sync preferences
+  syncEnabled        Boolean  @default(false)
+  syncDocuments      Boolean  @default(true)
+  syncDownloads      Boolean  @default(true)
+  syncPictures       Boolean  @default(false)
+  syncVideos         Boolean  @default(false)
+  syncMusic          Boolean  @default(false)
+  customFolders      String[] @default([]) // Custom folder paths
+  
+  // Sync status
+  lastSyncAt         DateTime?
+  totalFilesSynced   Int      @default(0)
+  uploadsPending     Int      @default(0)
+  downloadsPending   Int      @default(0)
+  syncInProgress     Boolean  @default(false)
+  
+  // Sync options
+  syncOnWifiOnly     Boolean  @default(true)
+  syncOnBattery      Boolean  @default(true)
+  autoSync           Boolean  @default(true)
+  syncInterval       Int      @default(300) // seconds
+  
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("sync_settings")
 }
 
 model Folder {
@@ -64,6 +98,15 @@ model File {
   publicId     String?      @unique
   category     FileCategory @default(OTHERS)
   isDeleted    Boolean      @default(false)
+  
+  // Sync metadata
+  sha256Hash   String?      // File content hash for change detection
+  localPath    String?      // Original path on device for sync
+  modifiedAt   DateTime?    // Last modification time from device
+  syncStatus   String?      @default("synced") // synced, pending, uploading, conflict
+  deviceId     String?      // Which device uploaded this
+  version      Int          @default(1) // File version number
+  
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -76,5 +119,13 @@ model File {
   @@index([uploadedBy])
   @@index([folderId])
   @@index([originalName])
+  @@index([sha256Hash])
+  @@index([syncStatus])
+  @@index([category])
+  @@index([mimeType])
+  @@index([createdAt(sort: Desc)])
+  @@index([uploadedBy, folderId])
+  @@index([uploadedBy, category])
+  @@index([uploadedBy, isDeleted])
   @@map("files")
 }
