@@ -1,6 +1,6 @@
 const { Router } = require("express");
 const folderController = require("../controllers/folder.controller");
-const { requireAuth } = require("../middleware/auth.middleware");
+const requireAuth = require("../middleware/auth.middleware");
 const validate = require("../middleware/validate.middleware");
 const {
   createFolderSchema,

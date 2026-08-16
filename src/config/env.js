@@ -20,6 +20,7 @@ module.exports = {
   uploadRoot: path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads"),
   maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB, 10) || 100,
   defaultStorageLimitGb: parseInt(process.env.DEFAULT_STORAGE_LIMIT_GB, 10) || 20,
+  jwtSecret: process.env.JWT_SECRET || "your-super-secret-jwt-key-change-in-production",
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     apiKey: process.env.CLOUDINARY_API_KEY,

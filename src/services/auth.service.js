@@ -1,36 +1,99 @@
+const bcrypt = require("bcryptjs");
 const { prisma } = require("../config/db");
 const env = require("../config/env");
+const { generateToken } = require("../utils/jwt");
+const ApiError = require("../utils/apiError");
+const logger = require("../utils/logger");
 
 /**
- * Finds the local user matching the Firebase UID, or creates one on
- * first login. Called from POST /auth/login after the ID token has
- * already been verified by the auth middleware equivalent logic.
+ * Register a new user with email and password
  */
-async function loginOrCreateUser(decodedToken) {
-  const { uid, email, name, picture } = decodedToken;
+async function register({ email, password, fullName }) {
+  // Check if user already exists
+  const existingUser = await prisma.user.findUnique({
+    where: { email },
+  });
 
-  const user = await prisma.user.upsert({
-    where: { firebaseUid: uid },
-    update: {
-      // Keep profile info fresh on every login.
+  if (existingUser) {
+    throw ApiError.conflict("An account with this email already exists");
+  }
+
+  // Hash password
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  // Create user
+  const user = await prisma.user.create({
+    data: {
       email,
-      fullName: name || undefined,
-      photoUrl: picture || undefined,
-    },
-    create: {
-      firebaseUid: uid,
-      email,
-      fullName: name || null,
-      photoUrl: picture || null,
+      passwordHash,
+      fullName: fullName || null,
+      photoUrl: null,
       storageLimit: BigInt(env.defaultStorageLimitGb) * 1024n * 1024n * 1024n,
+    },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      photoUrl: true,
+      storageUsed: true,
+      storageLimit: true,
+      createdAt: true,
     },
   });
 
-  return user;
+  logger.info(`New user registered: ${email}`);
+
+  // Generate JWT token
+  const token = generateToken(user.id);
+
+  return { user, token };
 }
 
+/**
+ * Login user with email and password
+ */
+async function login({ email, password }) {
+  // Find user by email
+  const user = await prisma.user.findUnique({
+    where: { email },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      photoUrl: true,
+      passwordHash: true,
+      storageUsed: true,
+      storageLimit: true,
+      createdAt: true,
+    },
+  });
+
+  if (!user) {
+    throw ApiError.unauthorized("Invalid email or password");
+  }
+
+  // Verify password
+  const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+
+  if (!isPasswordValid) {
+    throw ApiError.unauthorized("Invalid email or password");
+  }
+
+  // Remove passwordHash from response
+  const { passwordHash, ...userWithoutPassword } = user;
+
+  logger.info(`User logged in: ${email}`);
+
+  // Generate JWT token
+  const token = generateToken(user.id);
+
+  return { user: userWithoutPassword, token };
+}
+
+/**
+ * Get user profile by ID
+ */
 async function getProfile(userId) {
-  // Get user with file statistics
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -44,50 +107,15 @@ async function getProfile(userId) {
     },
   });
 
-  if (!user) return null;
+  if (!user) {
+    throw ApiError.notFound("User not found");
+  }
 
-  // Get file counts by category
-  const files = await prisma.file.findMany({
-    where: { userId },
-    select: {
-      mimeType: true,
-      size: true,
-    },
-  });
-
-  // Categorize files
-  let imageCount = 0;
-  let videoCount = 0;
-  let documentCount = 0;
-  let audioCount = 0;
-  let otherCount = 0;
-
-  files.forEach((file) => {
-    const mime = file.mimeType || '';
-    if (mime.startsWith('image/')) imageCount++;
-    else if (mime.startsWith('video/')) videoCount++;
-    else if (mime.startsWith('audio/')) audioCount++;
-    else if (
-      mime.includes('pdf') ||
-      mime.includes('document') ||
-      mime.includes('text') ||
-      mime.includes('spreadsheet') ||
-      mime.includes('presentation')
-    ) documentCount++;
-    else otherCount++;
-  });
-
-  return {
-    ...user,
-    fileStats: {
-      images: imageCount,
-      videos: videoCount,
-      documents: documentCount,
-      audio: audioCount,
-      others: otherCount,
-      total: files.length,
-    },
-  };
+  return user;
 }
 
-module.exports = { loginOrCreateUser, getProfile };
+module.exports = {
+  register,
+  login,
+  getProfile,
+};

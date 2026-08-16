@@ -1,6 +1,6 @@
 const { Router } = require("express");
 const fileController = require("../controllers/file.controller");
-const { requireAuth } = require("../middleware/auth.middleware");
+const requireAuth = require("../middleware/auth.middleware");
 const { upload, handleUploadErrors } = require("../middleware/upload.middleware");
 const validate = require("../middleware/validate.middleware");
 const {

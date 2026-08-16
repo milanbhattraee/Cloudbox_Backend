@@ -1,7 +1,6 @@
 const env = require("./config/env");
 const app = require("./app");
 const { connectDB, disconnectDB } = require("./config/db");
-const { initFirebase } = require("./config/firebase");
 const { validateCloudinaryConnection } = require("./services/storage.service");
 const logger = require("./utils/logger");
 
@@ -10,10 +9,6 @@ let server;
 async function bootstrap() {
   try {
     logger.info("Initializing CloudBox API...");
-
-    // Initialize Firebase Admin SDK
-    initFirebase();
-    logger.info("✓ Firebase Admin initialized");
 
     // Connect to database
     await connectDB();

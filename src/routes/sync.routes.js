@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const syncController = require('../controllers/sync.controller');
-const { requireAuth } = require('../middleware/auth.middleware');
+const requireAuth = require('../middleware/auth.middleware');
 
 // All sync routes require authentication
 router.use(requireAuth);

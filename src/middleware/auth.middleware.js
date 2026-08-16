@@ -1,43 +1,46 @@
-const { admin } = require("../config/firebase");
 const { prisma } = require("../config/db");
+const { verifyToken } = require("../utils/jwt");
 const ApiError = require("../utils/apiError");
 const asyncHandler = require("../utils/asyncHandler");
 
 /**
- * Verifies the Firebase ID token sent in the Authorization header
- * (format: "Bearer <token>") and attaches the corresponding local
- * User record to req.user. Does NOT auto-create the user — that only
- * happens in the /auth/login flow — so this guards all "real" routes
- * against unsynced accounts.
+ * Verifies the JWT token sent in the Authorization header
+ * (format: "Bearer <token>") and attaches the corresponding User
+ * record to req.user
  */
-const requireAuth = asyncHandler(async (req, res, next) => {
-  const header = req.headers.authorization || "";
-  const [scheme, token] = header.split(" ");
+module.exports = asyncHandler(async (req, res, next) => {
+  const authHeader = req.headers.authorization;
 
-  if (scheme !== "Bearer" || !token) {
-    throw ApiError.unauthorized("Missing or malformed Authorization header");
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    throw ApiError.unauthorized("Missing or invalid authorization header");
   }
+
+  const token = authHeader.substring(7); // Remove "Bearer " prefix
 
   let decoded;
   try {
-    decoded = await admin.auth().verifyIdToken(token);
+    decoded = verifyToken(token);
   } catch (err) {
     throw ApiError.unauthorized("Invalid or expired authentication token");
   }
 
   const user = await prisma.user.findUnique({
-    where: { firebaseUid: decoded.uid },
+    where: { id: decoded.userId },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      photoUrl: true,
+      storageUsed: true,
+      storageLimit: true,
+      createdAt: true,
+    },
   });
 
   if (!user) {
-    throw ApiError.unauthorized(
-      "User not found. Please log in again via /api/auth/login."
-    );
+    throw ApiError.unauthorized("User not found");
   }
 
   req.user = user;
-  req.firebaseUser = decoded;
   next();
 });
-
-module.exports = { requireAuth };
