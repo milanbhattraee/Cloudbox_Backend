@@ -21,7 +21,7 @@ const register = asyncHandler(async (req, res) => {
 
   const result = await authService.register({ email, password, fullName });
 
-  return ApiResponse.created(res, result, "User registered successfully");
+  return ApiResponse.created(res, { data: result, message: "User registered successfully" });
 });
 
 /**
@@ -38,7 +38,7 @@ const login = asyncHandler(async (req, res) => {
 
   const result = await authService.login({ email, password });
 
-  return ApiResponse.success(res, result, "Login successful");
+  return ApiResponse.success(res, { data: result, message: "Login successful" });
 });
 
 /**
@@ -47,7 +47,7 @@ const login = asyncHandler(async (req, res) => {
  */
 const getProfile = asyncHandler(async (req, res) => {
   const user = await authService.getProfile(req.user.id);
-  return ApiResponse.success(res, { user });
+  return ApiResponse.success(res, { data: { user } });
 });
 
 /**
